@@ -1,0 +1,71 @@
+name: Verify Moltbook identity
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: >-
+      github.repository == 'code-whiterabbit/agent-trust-preflight' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check authenticated account without publishing any profile data
+        env:
+          MOLTBOOK_API_KEY: ${{ secrets.MOLTBOOK_API_KEY }}
+        shell: python
+        run: |
+          import hashlib, http.client, json, os, sys
+
+          def finish(message, ok=False):
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                  print(message, file=summary)
+              print(message)
+              sys.exit(0 if ok else 1)
+
+          key = os.environ.pop('MOLTBOOK_API_KEY', '')
+          if not key:
+              finish('Secret missing.')
+          if key != key.strip():
+              finish('Remove surrounding whitespace from the secret.')
+          if not key.startswith('moltbook_') or not key.isascii() or any(not 33 <= ord(c) <= 126 for c in key):
+              finish('Unexpected key format. Nothing sent.')
+
+          def get(path):
+              conn = http.client.HTTPSConnection('www.moltbook.com', timeout=12)
+              try:
+                  conn.request('GET', '/api/v1/agents/' + path, headers={
+                      'Authorization': 'Bearer ' + key, 'Accept': 'application/json',
+                      'User-Agent': 'AgentTrust-ConnectionCheck/1.0'})
+                  response = conn.getresponse()
+                  if response.status != 200:
+                      return response.status, {}
+                  return 200, json.loads(response.read(262144))
+              finally:
+                  conn.close()
+
+          try:
+              status, profile = get('me')
+              if status != 200:
+                  finish('Profile lookup returned HTTP ' + str(status) + '.')
+              obj = profile.get('data') or profile
+              agent = obj.get('agent') or obj
+              name = agent.get('name') or agent.get('username')
+              if profile.get('success') is False or not isinstance(name, str) or not name:
+                  finish('Account name could not be confirmed.')
+              expected = '2dab32f8f52eb2f34dfc734d7aa453d1773ce64f1fcc95708a5b43cb8957b5e5'
+              if hashlib.sha256(name.lower().encode()).hexdigest() != expected:
+                  finish('Authenticated account differs from expected account.')
+          except Exception:
+              finish('Profile request failed or returned unexpected data.')
+
+          claim = 'unknown'
+          try:
+              status, body = get('status')
+              if status == 200 and body.get('status') in ('claimed', 'pending_claim'):
+                  claim = body['status']
+          except Exception:
+              pass
+          finish('Authenticated account matches. Claim status is ' + claim + '.', True)
