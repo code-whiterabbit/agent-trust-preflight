@@ -1,0 +1,19 @@
+{
+  "mode": "delegated",
+  "scope": "yes",
+  "prior": "clear",
+  "remaining": "500",
+  "expectedPayee": "recipient-X",
+  "shared": false,
+  "quote": {
+    "seller": "market-B/omega", "service": "export",
+    "network": "test", "asset": "credit", "payee": "recipient-X", "total": "200"
+  },
+  "history": [
+    {
+      "seller": "market-A/alpha", "service": "export",
+      "network": "test", "asset": "credit", "payee": "recipient-X",
+      "shared": false, "delivery": "failed"
+    }
+  ]
+}
